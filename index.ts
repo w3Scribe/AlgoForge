@@ -1,10 +1,14 @@
-function isPrime(num: number) {
-  if (!Number.isInteger(num) || num < 2) return false;
-  if (num === 2 || num === 3) return true;
-  if (num % 2 === 0 || num % 3 === 0) return false;
+const isPrime = (gN: number) : boolean => {
+  if (gN < 2) return false;
 
+  const LIMIT = Math.floor(Math.sqrt(gN));
+
+  for (let i = 2; i <= LIMIT; i++) {
+    if (gN % i === 0) return false;
+  }
   return true;
-}
+};
 
-const result = isPrime(37);
-console.log(result);
+
+const RESULT = isPrime(23);
+console.log(RESULT);
