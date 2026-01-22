@@ -15,6 +15,5 @@ const isPrime = (gN: number): boolean => {
   return true;
 };
 
-
 const RESULT = isPrime(23);
 console.log(RESULT);
