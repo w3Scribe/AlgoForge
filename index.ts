@@ -1,4 +1,10 @@
-const isPrime = (gN: number) : boolean => {
+/*
+  check if a given number is prime or not
+  @param gN - The number to check for primality
+  @returns boolean - true if the number is prime, false otherwise
+*/
+
+const isPrime = (gN: number): boolean => {
   if (gN < 2) return false;
 
   const LIMIT = Math.floor(Math.sqrt(gN));
