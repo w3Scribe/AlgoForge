@@ -1,6 +1,12 @@
 # dependencies (bun install)
 node_modules
 
+.private
+/bun.lock
+/package-lock.json
+*.class
+codebook.toml
+
 # output
 out
 dist
