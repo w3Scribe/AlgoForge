@@ -5,7 +5,6 @@ node_modules
 /bun.lock
 /package-lock.json
 *.class
-codebook.toml
 
 # output
 out

@@ -1,25 +1,20 @@
-function FindDuplicates(InputArray: number[]): number[] {
-  const Storage = new Map<number, number>();
-  const Result: number[] = [];
+function findDuplicateFn(iArr: number[]): number[]  {
+  if (iArr.length < 2)
+    throw new Error("Input Must contain at least 2 or more numbers.");
 
-  for (const NUM of InputArray) {
-    if (Storage.has(NUM)) {
-      Storage.set(NUM, Storage.get(NUM) ?? 0 + 1);
-    } else {
-      Storage.set(NUM, 1);
+  const freqCounts = new Map<number, number>();
+  const duplicates = [];
+
+  for (const NUM of iArr) {
+    const currentCount = freqCounts.get(NUM) || 0;
+    freqCounts.set(NUM, currentCount + 1);
+
+    if (currentCount > 0 && freqCounts.has(NUM)) {
+      duplicates.push(NUM);
     }
   }
 
-  for (const [num, count] of Storage) {
-    if (count > 1) {
-      Result.push(num);
-    }
-  }
-
-  return Result;
+  return duplicates;
 }
 
-const Input = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 2, 3];
-const Result = FindDuplicates(Input);
-
-console.log(Result);
+console.log(findDuplicateFn([2, 3, 1]));

@@ -12,8 +12,8 @@
   "$schema": "https://json.schemastore.org/package.json",
   "private": true,
   "scripts": {
-    "dev": "bun --watch index.ts",
-    "ts": "bun index.ts",
+    "dev": "bun --watch Solution.ts",
+    "ts": "bun Solution.ts",
     "java": "javac app.java && java app",
     "dev:hot": "bun --hot index.ts",
     "format": "biome format index.ts",
