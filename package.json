@@ -22,5 +22,8 @@
     "lint:grit:file": "grit check",
     "lint": "biome check . && grit check ."
   },
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "prettier-plugin-tailwind-align": "^0.1.0"
+  }
 }
