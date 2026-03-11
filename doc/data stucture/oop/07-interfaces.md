@@ -1,12 +1,15 @@
 ---
 topic: interfaces
 complexity: moderate
+updated: 2025-07-27
+typescript: "5.8+"
 ---
 
 # 07 — Interfaces
 
 > **An interface is a pure contract — it describes a shape with zero runtime presence.**
 > A class that `implements` an interface must satisfy every declared member.
+> Interfaces are erased at compile time — they produce **zero** JavaScript output.
 
 ---
 
@@ -131,6 +134,9 @@ type Point = { x: number; y: number };
 **Rule of thumb:** use `interface` for public API shapes and class contracts.
 Use `type` for unions, mapped types, or aliases to primitives.
 
+> **TS 4.9+ note:** `satisfies` can be used with both `interface` and `type` to validate a value
+> against a shape without widening. See `08-structural-typing.md` for details.
+
 ---
 
 ## Extending Interfaces
@@ -192,6 +198,13 @@ const headers: StringDictionary = {
 };
 ```
 
+> **Method vs property function — subtle `this` difference:**
+> `{ fn(): void }` allows `this` to be the containing object (method shorthand).
+> `{ fn: () => void }` captures `this` from the enclosing lexical scope (arrow function).
+> In `--strict` mode, method signatures are **bivariant** in parameters,
+> while property function signatures are checked **strictly** (contravariant).
+> Prefer `fn: (arg: T) => R` in interfaces when you need strict callback safety.
+
 ---
 
 ## Interfaces for Dependency Injection
@@ -231,6 +244,49 @@ declare global {
 
 // Now req.currentUser is typed everywhere in your Express app
 ```
+
+Another common use — augmenting `Window` or `ImportMeta` for env variables:
+
+```ts
+// env.d.ts
+interface ImportMetaEnv {
+  readonly VITE_API_URL: string;
+  readonly VITE_APP_TITLE: string;
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
+}
+```
+
+> **Warning:** declaration merging is powerful but dangerous at scale.
+> Merged members must have **consistent types** across all declarations — type conflicts
+> are a compile error. Prefer module augmentation (`declare module "..."`) over
+> global merging wherever possible to avoid polluting the global scope.
+
+---
+
+## `extends` with Conflict Detection
+
+When extending multiple interfaces, TypeScript requires all overlapping properties
+to have **compatible types** — incompatible overlaps are a compile error:
+
+```ts
+interface A { value: string; }
+interface B { value: number; }
+
+// interface C extends A, B {}
+// ❌ Error: Interface 'C' cannot simultaneously extend types 'A' and 'B'.
+//    Named property 'value' of types 'A' and 'B' are not identical.
+
+// Fix — use a type alias with intersection if you intend to merge:
+type C = A & B;
+// C.value is `string & number` = `never` — still wrong, but caught differently.
+// The real fix: design non-overlapping interfaces or unify the type.
+```
+
+This is an advantage of `extends` over `&` — interfaces catch conflicts at declaration,
+while intersections silently produce `never` fields.
 
 ---
 
@@ -336,6 +392,32 @@ classDiagram
 
 ---
 
+## `interface` + `satisfies` — Validate Without Widening (TS 4.9+)
+
+When you want to verify that a plain object conforms to an interface
+while keeping its narrow literal types, use `satisfies` instead of `: InterfaceName`:
+
+```ts
+interface RouteConfig {
+  path: string;
+  method: "GET" | "POST" | "PUT" | "DELETE";
+  auth: boolean;
+}
+
+// With type annotation — widened
+const route1: RouteConfig = { path: "/users", method: "GET", auth: true };
+// route1.method is type "GET" | "POST" | "PUT" | "DELETE"
+
+// With satisfies — validated AND narrow
+const route2 = { path: "/users", method: "GET", auth: true } satisfies RouteConfig;
+// route2.method is type "GET" — preserved literal
+```
+
+This is especially useful for configuration objects, route tables, and theme definitions
+where you want both compile-time validation and precise autocomplete.
+
+---
+
 ## Important Caveat: `implements` Does NOT Infer Types
 
 An `implements` clause only checks that the class satisfies the interface shape.
@@ -378,11 +460,16 @@ interface A {
 
 class C implements A {
   x = 0;
+  // y is NOT automatically added — must be explicitly declared if needed
 }
 
 const c = new C();
 c.y = 10; // ❌ Error: Property 'y' does not exist on type 'C'
 ```
+
+> **Best practice:** always explicitly declare all members in the class body,
+> even optional ones you intend to support. `implements` is a **post-hoc check**,
+> not a code generator.
 
 ---
 
@@ -397,6 +484,9 @@ c.y = 10; // ❌ Error: Property 'y' does not exist on type 'C'
 | Interface with only optional members | Valid — `{}` satisfies it (often unintentional — add at least one required field) |
 | `implements` multiple interfaces | Allowed: `class Foo implements A, B, C` — must satisfy all |
 | Circular interface references | Allowed for recursive shapes: `interface TreeNode { children: TreeNode[] }` |
+| `implements` an intersection type | Not directly — `class Foo implements A & B` is invalid. Use `interface AB extends A, B {}` then `implements AB` |
+| Interface with `readonly` + class mutation | The class can still mutate its own `readonly` interface fields internally — `readonly` only restricts external consumers via the interface type |
+| Generic interface + default type param | Allowed: `interface Cache<K = string, V = unknown>` — callers can omit type args |
 
 ---
 
@@ -409,3 +499,9 @@ c.y = 10; // ❌ Error: Property 'y' does not exist on type 'C'
 | You need to express a tuple shape | `type` alias |
 | The shape is used only once, internally | Inline type in the function signature |
 | Augmenting a global you don't own | Use `declare module` / `declare global` carefully — merging can conflict with package types |
+| You want to prevent accidental merging | `type` alias — cannot be merged, which is sometimes desirable for internal types |
+| Expressing computed/template literal keys | `type` alias with mapped types: `type Getters<T> = { [K in keyof T as \`get${Capitalize<string & K>}\`]: () => T[K] }` |
+
+---
+
+References checked via TypeScript 5.x official handbook (typescriptlang.org) for `implements` inference behaviour, declaration merging semantics, `satisfies` operator (TS 4.9+), and method vs property function bivariance rules.

@@ -1,12 +1,15 @@
 ---
 topic: structural-typing
 complexity: moderate
+updated: 2025-07-27
+typescript: "5.8+"
 ---
 
 # 08 — Structural Typing
 
 > **TypeScript checks shapes, not names.**
 > If two types have the same structure, they are compatible — regardless of what they are called.
+> This is the single most important mental model shift coming from Java, C#, or other nominal type systems.
 
 ---
 
@@ -127,6 +130,9 @@ const cfg2: Config = raw; // structural check only — passes
 
 This asymmetry is intentional — it catches likely typos in literal assignments while staying flexible for variable passing.
 
+> **Workaround to trigger excess property checks on variables:**
+> Use `satisfies` (TS 4.9+) to validate the shape without widening, or explicitly annotate the variable's type.
+
 ---
 
 ## The `satisfies` Operator (TypeScript 4.9+)
@@ -163,6 +169,35 @@ config2.shortcuts.save;  // ✅ string — known key retained
 ```
 
 `satisfies` is the correct tool when you want type-checking without losing inference.
+
+### `as const satisfies` — Immutable + Validated (TS 4.9+)
+
+Combine `as const` and `satisfies` to get deep readonly **and** shape validation
+while preserving every literal type:
+
+```ts
+type Route = {
+  path: string;
+  method: "GET" | "POST" | "PUT" | "DELETE";
+  auth: boolean;
+};
+
+const routes = [
+  { path: "/users",    method: "GET",  auth: false },
+  { path: "/users",    method: "POST", auth: true },
+  { path: "/settings", method: "PUT",  auth: true },
+] as const satisfies readonly Route[];
+
+// routes[0].method is type "GET" — not widened to the union
+// routes is readonly — cannot push, pop, or reassign elements
+// Each element is validated against Route at compile time
+
+// routes.push({ path: "/x", method: "GET", auth: false });
+// ❌ Error: Property 'push' does not exist on type 'readonly [...]'
+```
+
+This pattern is ideal for **route tables, config arrays, and enum-like lookup objects**
+where you want both compile-time validation and maximum type narrowing.
 
 ---
 
@@ -271,12 +306,14 @@ Dog x = new Cat(); // ❌ error         function f(x: { name: string })
 
 | Case | Behavior |
 |------|----------|
-| Empty type `{}` | Every non-null/undefined value is assignable to `{}` — avoid as a parameter type |
+| Empty type `{}` | Every non-null/undefined value is assignable to `{}` — avoid as a parameter type. Use `Record<string, unknown>` or `object` instead |
 | Optional members `?` | A type without the optional member is still assignable |
-| Method vs property function | `{ fn(): void }` and `{ fn: () => void }` are mostly compatible but differ in how `this` is typed |
+| Method vs property function | `{ fn(): void }` and `{ fn: () => void }` are mostly compatible but differ in how `this` is typed. In `--strict` mode, method signatures are **bivariant** in parameters while property functions are checked **strictly** (contravariant) |
 | `readonly` mismatch | A mutable type is assignable to a `readonly` type but not vice versa |
-| Private/protected members | Classes with private/protected members require the **same class** for assignment — structural check is bypassed for these |
+| Private/protected members | Classes with `private` or `protected` members require the **same class** for assignment — structural check is bypassed for these. `#private` (ES) fields also break structural compatibility |
 | `satisfies` on arrays | Checks each element matches the element type; retains tuple types when applicable |
+| `as const satisfies` | Combines deep immutability with shape validation — ideal for route tables, config arrays, theme definitions |
+| `noUncheckedIndexedAccess` | With this `tsconfig` flag, index signatures return `T \| undefined` — affects structural assignability when a target type expects `T` |
 
 ```ts
 // Private members break structural compatibility
@@ -285,6 +322,12 @@ class B { private x = 1; }
 
 const a: A = new B(); // ❌ — even though shape is identical
                       // TypeScript requires the exact same class for private members
+
+// ES #private fields also break structural compatibility
+class C { #x = 1; }
+class D { #x = 1; }
+
+const c: C = new D(); // ❌ — each class has its own unique #x slot
 ```
 
 ---
@@ -294,11 +337,14 @@ const a: A = new B(); // ❌ — even though shape is identical
 | Scenario | Risk | Better approach |
 |---|---|---|
 | Large public API | Accidental structural match causes wrong type to pass | Use explicit `implements` with named interface |
-| Domain objects with same shape but different semantics | `UserId` and `ProductId` are both `number` — easily confused | Use branded/opaque types |
-| Security boundaries | Any object shaped like an auth token passes checks | Combine with runtime validation (Zod, class-validator) |
+| Domain objects with same shape but different semantics | `UserId` and `ProductId` are both `number` — easily confused | Use branded/opaque types (`unique symbol` brands preferred) |
+| Security boundaries | Any object shaped like an auth token passes checks | Combine with runtime validation (Zod, Valibot, class-validator) |
 | Refactor safety | Removing a member from an interface silently breaks structural matches | Use explicit `implements` so the compiler flags all violators |
+| Exhaustive config validation | Extra properties on a variable pass silently | Use `satisfies` to enforce shape on the value itself |
 
 ### Branded Types — Prevent Accidental Structural Match
+
+The classic approach uses a phantom `__brand` property:
 
 ```ts
 type UserId    = number & { readonly __brand: "UserId" };
@@ -317,4 +363,37 @@ getUser(pid); // ❌ — ProductId is not assignable to UserId
 getUser(1);   // ❌ — plain number is not branded
 ```
 
+### Modern Branded Types — `unique symbol` (Preferred)
+
+Using `unique symbol` produces a brand that is **truly unique per declaration**
+and impossible to accidentally recreate — stronger than a string literal brand:
+
+```ts
+declare const UserIdBrand: unique symbol;
+declare const ProductIdBrand: unique symbol;
+
+type UserId    = number & { readonly [UserIdBrand]: never };
+type ProductId = number & { readonly [ProductIdBrand]: never };
+
+const toUserId    = (id: number): UserId    => id as UserId;
+const toProductId = (id: number): ProductId => id as ProductId;
+
+function getUser(id: UserId): void { /* ... */ }
+
+const uid = toUserId(1);
+const pid = toProductId(42);
+
+getUser(uid); // ✅
+getUser(pid); // ❌ — brands are unique symbols, never compatible
+getUser(1);   // ❌ — plain number is not branded
+```
+
+> **Why `unique symbol` is stronger:** two separate `unique symbol` declarations
+> are never compatible — even if they have the same name. String literal brands
+> like `"UserId"` can be accidentally matched if another type uses the same string.
+
 Branded types are the idiomatic TypeScript solution when two values share the same primitive type but must never be interchangeable.
+
+---
+
+References checked via TypeScript 5.x official handbook (typescriptlang.org) for structural typing assignability rules, excess property checks, `satisfies` operator (TS 4.9+), `as const satisfies` pattern, method vs property function bivariance, and `unique symbol` branded type approach.

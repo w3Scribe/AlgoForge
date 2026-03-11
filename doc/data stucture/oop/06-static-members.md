@@ -1,6 +1,8 @@
 ---
 topic: static-members
 complexity: simple
+updated: 2025-07-27
+typescript: "5.8+"
 ---
 
 # 06 — Static Members
@@ -60,6 +62,9 @@ Config.requestTimeout = 10_000; // update globally
 `static readonly` is the idiomatic way to define **app-wide constants**
 that belong to a class namespace rather than a module export.
 
+> **Prefer top-level `export const` for simple constants.**
+> Use `static readonly` only when the constant is semantically tied to the class (e.g., `Color.BLACK`, `HttpStatus.OK`).
+
 ---
 
 ## Static Methods
@@ -88,6 +93,10 @@ MathUtils.randomInt(1, 6);   // 1–6
 ```
 
 No `new MathUtils()` needed — these are stateless utilities grouped under a namespace.
+
+> **In modern TypeScript, prefer standalone exported functions over static-method utility classes.**
+> `export const clamp = (...)` is simpler, tree-shakeable, and doesn't require a class wrapper.
+> Use static methods when the methods logically belong to a class that also has instances or state.
 
 ---
 
@@ -196,7 +205,35 @@ class DatabasePool {
 ```
 
 Static blocks run once when the class is first evaluated — before any
-instance is created.
+instance is created. A class can have **multiple** static blocks — they execute in source order.
+
+```ts
+class Registry {
+  static readonly #entries = new Map<string, string>();
+  static readonly size: number;
+
+  static {
+    // Block 1 — populate entries
+    Registry.#entries.set("default", "/");
+    Registry.#entries.set("admin", "/admin");
+  }
+
+  static {
+    // Block 2 — derive computed statics from block 1's results
+    Registry.size = Registry.#entries.size;
+  }
+
+  static get(key: string): string | undefined {
+    return Registry.#entries.get(key);
+  }
+}
+
+Registry.size;          // 2
+Registry.get("admin");  // "/admin"
+```
+
+Static blocks can access `#private` static fields of the same class — this is one of their
+key advantages over standalone initialization code outside the class body.
 
 ---
 
@@ -238,15 +275,47 @@ flowchart TD
 
 ---
 
+## `this` in Static Methods — Refers to the Class
+
+Inside a static method, `this` is the **class itself** (or the subclass if called from one).
+This enables polymorphic factory methods:
+
+```ts
+class Base {
+  static create(): InstanceType<typeof Base> {
+    return new this();
+  }
+
+  describe(): string {
+    return `I am a ${this.constructor.name}`;
+  }
+}
+
+class Child extends Base {
+  readonly extra = true;
+}
+
+const b = Base.create();   // Base instance
+const c = Child.create();  // Child instance — `this` is Child
+c.describe();              // "I am a Child"
+```
+
+> **Caveat:** `this` typing in static methods requires care.
+> TypeScript infers `this` as `typeof Base`, not `typeof Child`.
+> If you need the return type to narrow per subclass, use `this is` patterns
+> or explicit generic signatures.
+
+---
+
 ## When to Use Static
 
 | Use static when | Avoid static when |
 |---|---|
 | The value/behavior is **class-level**, not per-instance | The behavior depends on instance state |
-| Named constructors / factory methods | You need polymorphism (static methods don't override properly) |
+| Named constructors / factory methods | You need polymorphism (static methods don't override cleanly across deep chains) |
 | App-wide constants belonging to a type | The data should be configurable per instance |
 | Singleton pattern | Testability matters — singletons are hard to reset between tests |
-| Utility functions grouped under a namespace | The functions are generic enough to be plain module exports |
+| Utility functions grouped under a namespace | The functions are generic enough to be plain module exports — prefer `export function` |
 
 ---
 
@@ -259,4 +328,10 @@ flowchart TD
 | `static readonly` mutation attempt | TypeScript error at compile time |
 | Static initializer throws | The entire module fails to load — wrap in try/catch if the source is unreliable |
 | Singleton in tests | Static `#instance` persists between tests — always provide a `static reset()` method for test teardown |
-| Reserved static names | `name`, `length`, and `call` cannot be used as static member names — they conflict with built-in `Function` prototype properties. TypeScript emits error `2699` |
+| Reserved static names | `name`, `length`, `call`, `apply`, `bind`, and `prototype` cannot be used as static member names — they conflict with built-in `Function` prototype properties. TypeScript emits error `2699` |
+| Static field in a generic class | `static` members **cannot** reference the class's type parameter `T` — `T` is per-instance, `static` is per-class. Use a generic static method instead: `static foo<U>(x: U): U` |
+| Module-scoped alternative | For constants or pure functions, a top-level `export const` / `export function` is simpler, tree-shakeable, and does not require a class. Reserve `static` for members that genuinely belong to the class |
+
+---
+
+References checked via TypeScript 5.x official handbook (typescriptlang.org) for static blocks (TS 4.4+), reserved static names, and static `this` typing behaviour.
