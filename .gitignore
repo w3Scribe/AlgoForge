@@ -6,6 +6,8 @@ node_modules
 /package-lock.json
 *.class
 
+visualizer
+
 # output
 out
 dist
